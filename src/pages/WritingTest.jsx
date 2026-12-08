@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
   FiArrowLeft, FiArrowRight, FiRefreshCw,
@@ -10,7 +10,22 @@ import StudentShell from '../components/StudentShell.jsx';
 import { downloadAssessmentCertificate } from '../utils/certificate.js';
 
 const MAX_SECS  = 15 * 60;
-const MAX_WORDS = 500;
+const MAX_WORDS = 15;
+
+// ── Copy / paste lock ─────────────────────────────────────────────────────
+// Copy, cut and paste are blocked for the whole test (see the effects below).
+// Typing never adds more than a few characters per input event, so one change
+// that adds this many at once came from a paste, a drag-and-drop or a tool
+// inserting text, and is refused as well.
+const MAX_SINGLE_INSERT = 60;
+const CLIPBOARD_NOTICE = 'Copy and paste are disabled during this test. Please type your answer.';
+const BLOCKED_INPUT_TYPES = new Set([
+  'insertFromPaste',
+  'insertFromPasteAsQuotation',
+  'insertFromDrop',
+  'insertFromYank',
+  'deleteByCut',
+]);
 
 function fmtTime(s) {
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
@@ -59,6 +74,61 @@ export default function WritingTest({ onSignOut }) {
   const autoSaveRef      = useRef(null);
   const timerStartedRef  = useRef(false);
   const submitCalledRef  = useRef(false);
+
+  const [clipboardNotice, setClipboardNotice] = useState(false);
+  const noticeTimerRef = useRef(null);
+
+  const showClipboardNotice = useCallback(() => {
+    setClipboardNotice(true);
+    clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => setClipboardNotice(false), 2500);
+  }, []);
+
+  useEffect(() => () => clearTimeout(noticeTimerRef.current), []);
+
+  // While the test is running, block copy / cut / paste, drag-and-drop, the
+  // right-click menu and the matching keyboard shortcuts anywhere on the page.
+  useEffect(() => {
+    if (phase !== 'test') return undefined;
+
+    const block = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      showClipboardNotice();
+    };
+    const onKeyDown = (e) => {
+      const key = String(e.key || '').toLowerCase();
+      const mod = e.ctrlKey || e.metaKey;
+      const clipboardShortcut =
+        (mod && (key === 'c' || key === 'v' || key === 'x' || key === 'insert')) ||
+        (e.shiftKey && (key === 'insert' || key === 'delete'));
+      if (clipboardShortcut) block(e);
+    };
+    const blockedEvents = ['copy', 'cut', 'paste', 'contextmenu', 'dragstart', 'drop'];
+
+    blockedEvents.forEach((name) => document.addEventListener(name, block, true));
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      blockedEvents.forEach((name) => document.removeEventListener(name, block, true));
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [phase, showClipboardNotice]);
+
+  // Some paste paths (the browser menu, mobile keyboards, extensions) only show
+  // up as an input type on the text box itself, so refuse those there too.
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (phase !== 'test' || !el) return undefined;
+
+    const onBeforeInput = (e) => {
+      if (BLOCKED_INPUT_TYPES.has(e.inputType)) {
+        e.preventDefault();
+        showClipboardNotice();
+      }
+    };
+    el.addEventListener('beforeinput', onBeforeInput);
+    return () => el.removeEventListener('beforeinput', onBeforeInput);
+  }, [phase, showClipboardNotice]);
 
   const wordCount = countWords(text);
 
@@ -117,6 +187,12 @@ export default function WritingTest({ onSignOut }) {
 
   const handleChange = (e) => {
     const val = e.target.value;
+    // Undo / redo may legitimately bring back a big block the student typed earlier.
+    const isUndoRedo = String(e.nativeEvent?.inputType || '').startsWith('history');
+    if (!isUndoRedo && val.length - text.length > MAX_SINGLE_INSERT) {
+      showClipboardNotice();
+      return;
+    }
     if (countWords(val) > MAX_WORDS) return;
     setText(val);
     setAutoSaved(false);
@@ -146,8 +222,13 @@ export default function WritingTest({ onSignOut }) {
       wrapped = (sel || 'List item').split('\n').map(l => `• ${l}`).join('\n');
     }
     if (type === 'link') {
-      const url = window.prompt('Enter URL:', 'https://');
+      const url = (window.prompt('Enter URL:', 'https://') || '').trim();
       if (!url) return;
+      // Only a plain web address is accepted, so this box can't be used to bring in pasted text.
+      if (!/^https?:\/\/\S{3,200}$/i.test(url)) {
+        window.alert('Please enter a valid web address starting with http:// or https://');
+        return;
+      }
       wrapped = `[${sel || 'link text'}](${url})`;
     }
     const newText = text.slice(0, start) + wrapped + text.slice(end);
@@ -291,7 +372,10 @@ export default function WritingTest({ onSignOut }) {
   return (
     <StudentShell onSignOut={onSignOut}>
       <main className="course-shell techskills-shell">
-      <section className="course-phone-panel techskills-panel spk-panel">
+      <section
+        className="course-phone-panel techskills-panel spk-panel"
+        style={{ userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' }}
+      >
 
         <div className="course-phone-topbar">
           <button className="mcq-topbar-back" onClick={() => navigate('/assessment/communication')}>
@@ -334,8 +418,27 @@ export default function WritingTest({ onSignOut }) {
             value={text}
             onChange={handleChange}
             disabled={promptLoading}
+            autoComplete="off"
+            style={{ userSelect: 'text', WebkitUserSelect: 'text', WebkitTouchCallout: 'none' }}
           />
         </div>
+
+        {clipboardNotice && (
+          <div
+            role="alert"
+            style={{
+              margin: '8px 4px 0',
+              padding: '8px 12px',
+              borderRadius: 8,
+              background: 'rgba(220, 38, 38, 0.1)',
+              color: '#b91c1c',
+              fontSize: 12,
+              fontWeight: 600,
+            }}
+          >
+            {CLIPBOARD_NOTICE}
+          </div>
+        )}
 
         {/* Word Count */}
         <div className="wrt-word-pill">

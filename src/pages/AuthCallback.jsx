@@ -97,7 +97,7 @@ export default function AuthCallback() {
     handled.current = true;
 
     const params = new URLSearchParams(window.location.search);
-    const code = params.get(' ');
+    const code = params.get('code');
 
     if (!code) {
       navigate('/login', { replace: true });

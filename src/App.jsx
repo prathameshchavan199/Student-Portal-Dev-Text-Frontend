@@ -153,7 +153,7 @@ export default function App() {
       <Route path="/login" element={<GuestRoute><Login /></GuestRoute>} />
       <Route path="/signup" element={<GuestRoute><Signup /></GuestRoute>} />
       <Route path="/forgot-password" element={<GuestRoute><ForgotPassword /></GuestRoute>} />
-      <Route path="/auth/callback" element={<GuestRoute><AuthCallback /></GuestRoute>} />
+        <Route path="/auth/callback" element={<GuestRoute><AuthCallback /></GuestRoute>} />
       {/*
         Always render Register here — for a first-time student it's the
         registration form, for an already-registered student (registered

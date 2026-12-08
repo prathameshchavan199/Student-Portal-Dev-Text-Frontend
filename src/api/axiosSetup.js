@@ -4,10 +4,12 @@ import { clearAuthStorage } from '../utils/auth.js';
 // export const Aexport const 
 // export const API_BASE_URL = 'http://localhost:8081'; // local dev
 // export const API_BASE_URL = 'https://api.cyfenix.com'; // production
-export const API_BASE_URL = 'http://154.221.35.114:8081'; // Neev cloud dev
+// export const API_BASE_URL = 'http://154.221.35.114:8081'; // Neev cloud dev
 // export const API_BASE_URL = ''; // Neev cloud dev server proxy for nginx
+export const API_BASE_URL = 'https://devapi.cyfenix.com'; // Neev cloud dev
 
-export const GOOGLE_CLIENT_ID = '77085865510-ra9jjmlc59c5ia7eqhs6ler10u266fhf.apps.googleusercontent.com';
+
+export const GOOGLE_CLIENT_ID = '1031672531820-kco48ntgehdgv0cafv20v18ot44vrcgi.apps.googleusercontent.com';
 
 
 // Attach stored idToken as Bearer on every outgoing request
